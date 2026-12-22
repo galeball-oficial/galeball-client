@@ -787,6 +787,94 @@ const INJECTED_SCRIPT: &str = r#"
     kick.addEventListener("touchcancel", kickUp, { passive: false });
     wrap.appendChild(kick);
 
+    // --- Setas (alternativa ao joystick, escolha salva) ---
+    var dpad = document.createElement("div");
+    dpad.setAttribute("style", "position:fixed;z-index:99999;left:18px;bottom:18px;" +
+      "display:none;grid-template-columns:46px 46px 46px;grid-template-rows:46px 46px 46px;");
+    [["ArrowUp","▲",2,1],["ArrowLeft","◀",1,2],["ArrowRight","▶",3,2],["ArrowDown","▼",2,3]].forEach(function (cfg) {
+      var b = document.createElement("button");
+      b.textContent = cfg[1];
+      b.setAttribute("style", "grid-column:" + cfg[2] + ";grid-row:" + cfg[3] + ";" +
+        "background:rgba(18,24,38,.6);color:#22d3a6;border:1px solid rgba(34,211,166,.7);" +
+        "font-size:20px;touch-action:none;user-select:none;-webkit-user-select:none;");
+      b.addEventListener("touchstart", function (e) {
+        e.preventDefault(); if (typingInChat()) return;
+        if (!pressed[cfg[0]]) { pressed[cfg[0]] = true; sendKey(cfg[0], cfg[0], "keydown"); }
+      }, { passive: false });
+      var up = function (e) {
+        e.preventDefault();
+        if (pressed[cfg[0]]) { delete pressed[cfg[0]]; sendKey(cfg[0], cfg[0], "keyup"); }
+      };
+      b.addEventListener("touchend", up, { passive: false });
+      b.addEventListener("touchcancel", up, { passive: false });
+      dpad.appendChild(b);
+    });
+    wrap.appendChild(dpad);
+    var toggle = document.createElement("button");
+    toggle.setAttribute("style", "position:fixed;z-index:99999;left:52px;bottom:160px;" +
+      "height:32px;padding:0 14px;border-radius:999px;border:1px solid rgba(34,211,166,.7);" +
+      "background:rgba(18,24,38,.7);color:#e6edf7;font-size:13px;font-weight:700;");
+    function setCtrl(arrows) {
+      base.style.display = arrows ? "none" : "block";
+      dpad.style.display = arrows ? "grid" : "none";
+      toggle.textContent = arrows ? "Joystick" : "Setas";
+      joyEnd();
+      try { localStorage.setItem("galeball-ctrl", arrows ? "setas" : "joystick"); } catch (e) {}
+    }
+    var arrowsMode = false;
+    try { arrowsMode = localStorage.getItem("galeball-ctrl") === "setas"; } catch (e) {}
+    toggle.addEventListener("click", function () { arrowsMode = !arrowsMode; setCtrl(arrowsMode); });
+    wrap.appendChild(toggle);
+    setCtrl(arrowsMode);
+
+    // --- Personalização: modo, transparência e tamanho (salvo) ---
+    var cfg = { mode: arrowsMode ? "setas" : "joystick", opacity: 0.85, size: 1 };
+    try { var saved = JSON.parse(localStorage.getItem("galeball-ctrl-cfg") || "null"); if (saved) cfg = saved; } catch (e) {}
+    function applyCfg() {
+      [base, dpad, kick].forEach(function (el) {
+        el.style.opacity = cfg.opacity;
+        el.style.transform = "scale(" + cfg.size + ")";
+        el.style.transformOrigin = el === kick ? "bottom right" : "bottom left";
+      });
+      base.style.display = cfg.mode === "joystick" ? "block" : "none";
+      dpad.style.display = cfg.mode === "joystick" ? "none" : "grid";
+      dpad.style.borderRadius = cfg.mode === "botoes" ? "50%" : "0";
+      Array.prototype.forEach.call(dpad.children, function (b) {
+        b.style.borderRadius = cfg.mode === "botoes" ? "50%" : "6px";
+      });
+      toggle.textContent = cfg.mode === "joystick" ? "Setas" : (cfg.mode === "setas" ? "Botões" : "Joystick");
+      try { localStorage.setItem("galeball-ctrl-cfg", JSON.stringify(cfg)); } catch (e) {}
+    }
+    toggle.onclick = function () {
+      cfg.mode = cfg.mode === "joystick" ? "setas" : (cfg.mode === "setas" ? "botoes" : "joystick");
+      joyEnd(); applyCfg();
+    };
+    var gear = document.createElement("button");
+    gear.textContent = "⚙";
+    gear.setAttribute("style", "position:fixed;z-index:99999;left:150px;bottom:160px;" +
+      "width:32px;height:32px;border-radius:50%;border:1px solid rgba(34,211,166,.7);" +
+      "background:rgba(18,24,38,.7);color:#e6edf7;font-size:16px;");
+    var panel = document.createElement("div");
+    panel.setAttribute("style", "position:fixed;z-index:100000;left:18px;bottom:202px;display:none;" +
+      "background:rgba(10,14,23,.92);color:#e6edf7;border:1px solid #22d3a6;border-radius:14px;" +
+      "padding:14px;font:14px sans-serif;width:230px;");
+    panel.innerHTML = "<b>Controles</b><br><br>" +
+      "Modo: <button data-m='joystick'>Joystick</button> <button data-m='setas'>Setas</button> <button data-m='botoes'>Botões</button><br><br>" +
+      "Transparência<br><input id='gb-op' type='range' min='20' max='100' style='width:100%'><br>" +
+      "Tamanho<br><input id='gb-sz' type='range' min='60' max='150' style='width:100%'>";
+    gear.addEventListener("click", function () {
+      panel.style.display = panel.style.display === "none" ? "block" : "none";
+    });
+    panel.querySelectorAll("button[data-m]").forEach(function (b) {
+      b.addEventListener("click", function () { cfg.mode = b.getAttribute("data-m"); joyEnd(); applyCfg(); });
+    });
+    var op = panel.querySelector('#gb-op'), sz = panel.querySelector('#gb-sz');
+    op.value = Math.round(cfg.opacity * 100); sz.value = Math.round(cfg.size * 100);
+    op.addEventListener("input", function () { cfg.opacity = op.value / 100; applyCfg(); });
+    sz.addEventListener("input", function () { cfg.size = sz.value / 100; applyCfg(); });
+    wrap.appendChild(gear); wrap.appendChild(panel);
+    applyCfg();
+
     var hide = document.createElement("button");
     hide.textContent = "×";
     hide.setAttribute("style", "position:fixed;z-index:99999;left:12px;bottom:160px;" +
