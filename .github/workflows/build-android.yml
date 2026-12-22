@@ -1,0 +1,74 @@
+name: Build Galeball (Android)
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Instalar JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # O ubuntu-latest já traz Android SDK pré-instalado; o
+      # setup-android@v3 quebra tentando instalar o pacote legado "tools".
+      - name: Instalar plataforma, build-tools e NDK
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install \
+            "platforms;android-34" \
+            "build-tools;34.0.0" \
+            "ndk;26.1.10909125"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/26.1.10909125" >> "$GITHUB_ENV"
+
+      - name: Instalar Rust (stable) + targets Android
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Cache do Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Testes da lógica JS
+        run: node --test
+
+      - name: Instalar CLI do Tauri
+        run: npm install
+
+      # O gen/android não é versionado: é gerado aqui, a cada build, a partir
+      # do identifier com.galeball.client do tauri.conf.json.
+      - name: Gerar projeto Android (tauri android init)
+        run: npx tauri android init --ci
+
+      - name: Aplicar patches (paisagem, teclado, manifest)
+        run: bash scripts/patch-android.sh
+
+      # APK debug: instalável direto no tablet, sem chave de assinatura.
+      # Para release assinada, gerar keystore e usar `tauri android build`
+      # com as variáveis de assinatura (ver README, seção Android).
+      - name: Compilar APK (debug, aarch64)
+        run: npx tauri android build --debug --apk --target aarch64
+
+      - name: Publicar artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: galeball-android
+          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error

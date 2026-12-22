@@ -1,0 +1,38 @@
+[package]
+name = "galeball"
+version = "0.1.1"
+description = "Galeball — client leve para o HaxBall"
+edition = "2021"
+
+[lib]
+name = "galeball_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# "unstable" habilita webview filha (add_child) no desktop: UI local + HaxBall
+# na mesma janela. No Android ela é ignorada (webview única, ver lib.rs).
+# Fixado em ~2.12: essa geração usa wry 0.57 + webview2-com 0.39 + windows 0.62.
+# As crates abaixo PRECISAM acompanhar a geração do wry embutido no Tauri,
+# senão duas versões de windows-core coexistem e os traits COM não casam.
+tauri = { version = "~2.12.0", features = ["unstable"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+# Interceptação de requisições (WebResourceRequested) e prioridade do processo.
+webview2-com = "0.39"
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_System_Threading",
+  "Win32_System_ProcessStatus",
+] }
+
+[profile.release]
+opt-level = "s"      # binário menor
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,0 +1,53 @@
+name: Build Galeball (Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Instalar Rust (stable, MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache do Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Testes da lógica JS
+        run: node --test
+
+      - name: Instalar CLI do Tauri
+        run: npm install
+
+      - name: Compilar (instalador NSIS + binário)
+        run: npx tauri build
+
+      - name: Montar versão portátil
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force portable | Out-Null
+          Copy-Item src-tauri/target/release/galeball.exe portable/Galeball.exe
+          Copy-Item adblock-domains.txt portable/
+          Compress-Archive -Path portable/* -DestinationPath Galeball-portatil.zip
+
+      - name: Publicar artefatos
+        uses: actions/upload-artifact@v4
+        with:
+          name: galeball-windows
+          path: |
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+            Galeball-portatil.zip
+          if-no-files-found: error

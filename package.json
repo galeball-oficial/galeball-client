@@ -1,0 +1,1 @@
+{"devDependencies":{"@tauri-apps/cli":"^2"},"name":"galeball","private":true,"scripts":{"tauri":"tauri","test":"node --test"},"type":"module","version":"0.1.1"}

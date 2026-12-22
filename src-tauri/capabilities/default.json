@@ -1,0 +1,1 @@
+{"$schema":"../gen/schemas/desktop-schema.json","description":"Permissões mínimas da UI local da Galeball. A webview do HaxBall não recebe nenhuma.","identifier":"default","permissions":["core:default"],"windows":["main"]}

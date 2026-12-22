@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Galeball</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header id="topbar">
+    <div class="brand">
+      <img src="assets/logo.webp" alt="Galeball" class="brand-logo" />
+      <span class="brand-name">GALEBALL</span>
+    </div>
+    <nav class="actions">
+      <button id="btn-update" class="update" hidden title="Baixar a nova versão da Galeball">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 20h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>Atualização disponível</span><span class="state" id="update-version"></span>
+      </button>
+      <button id="btn-adblock" class="toggle" aria-pressed="true" title="Bloquear anúncios da página do HaxBall">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 5l14 14" stroke="currentColor" stroke-width="1.8"/></svg>
+        <span>Anúncios</span><span class="state">ON</span>
+      </button>
+      <button id="btn-boost" class="toggle boost" aria-pressed="false" title="GAME BOOST: prioridade do processo e interface leve">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z" fill="currentColor"/></svg>
+        <span>GAME BOOST</span><span class="state">OFF</span>
+      </button>
+      <button id="btn-low" class="toggle" aria-pressed="false" title="LOW RESOURCE: sem animações, interface mínima">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13A8 8 0 1 1 11 4a6.5 6.5 0 0 0 9 9z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+        <span>LOW</span><span class="state">OFF</span>
+      </button>
+      <button id="btn-panel" class="toggle" aria-pressed="false" title="Painel de monitoramento (desligado por padrão)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5m0 14h16M8 15v-4m4 4V8m4 7v-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span>Painel</span><span class="state">OFF</span>
+      </button>
+      <button id="btn-reload" title="Recarregar o HaxBall">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+      <button id="btn-full" title="Tela cheia">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+    </nav>
+  </header>
+
+  <!-- A webview filha do HaxBall é posicionada pelo Rust logo abaixo da barra (48px). -->
+  <main id="stage">
+    <div id="splash">
+      <img src="assets/logo.webp" alt="" class="splash-logo" />
+      <h1>GALEBALL</h1>
+      <p>Carregando o HaxBall oficial…</p>
+    </div>
+  </main>
+
+  <aside id="panel" hidden>
+    <div class="panel-head">Monitoramento</div>
+    <dl>
+      <div><dt>FPS (UI)</dt><dd id="m-fps">—</dd></div>
+      <div><dt>Ping site*</dt><dd id="m-ping">—</dd></div>
+      <div><dt>Jitter*</dt><dd id="m-jitter">—</dd></div>
+      <div><dt>Perda*</dt><dd id="m-loss">—</dd></div>
+      <div><dt>RAM</dt><dd id="m-ram">—</dd></div>
+      <div><dt>CPU</dt><dd id="m-cpu">—</dd></div>
+    </dl>
+    <p class="panel-note">* Estimativa de rede até haxball.com, não é o ping da sala. O ping real da partida é o que o próprio jogo mostra.</p>
+  </aside>
+
+  <div id="toast" role="status" hidden></div>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
