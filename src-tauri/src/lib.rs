@@ -216,11 +216,11 @@ fn install_fullscreen_keys(webview: &tauri::Webview, window: tauri::Window) {
             }
             match key {
                 VK_F11 => {
-                    let _ = args.SetHandled(windows::core::BOOL(1));
+                    let _ = args.SetHandled(true);
                     toggle_fullscreen_window(&win);
                 }
                 VK_ESCAPE if win.is_fullscreen().unwrap_or(false) => {
-                    let _ = args.SetHandled(windows::core::BOOL(1));
+                    let _ = args.SetHandled(true);
                     set_fullscreen(&win, false);
                 }
                 _ => {}
