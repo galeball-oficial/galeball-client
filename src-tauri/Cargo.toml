@@ -1,6 +1,6 @@
 [package]
 name = "galeball"
-version = "0.1.2"
+version = "0.1.3"
 description = "Galeball — client leve para o HaxBall"
 edition = "2021"
 

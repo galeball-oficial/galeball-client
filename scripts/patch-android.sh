@@ -47,10 +47,20 @@ for attr, value in [
      "orientation|screenSize|screenLayout|keyboard|keyboardHidden|"
      "smallestScreenSize|density|uiMode"),
     ("windowSoftInputMode", "adjustResize"),
+    ("hardwareAccelerated", "true"),
 ]:
     tag = ensure_attr(type("M", (), {"group": lambda self, i=0, t=tag: t})(), attr, value)
 
 xml = xml[:m.start()] + tag + xml[m.end():]
+# Tela cheia imersiva + aceleração de hardware no <application>
+import re as _re
+am = _re.search(r"<application\b[^>]*>", xml, _re.S)
+if am:
+    atag = am.group(0)
+    for attr, value in [("hardwareAccelerated", "true")]:
+        if f"android:{attr}=" not in atag:
+            atag = atag[:-1].rstrip() + f'\n        android:{attr}="{value}">'
+    xml = xml[:am.start()] + atag + xml[am.end():]
 open(path, "w", encoding="utf-8").write(xml)
 print("AndroidManifest.xml: paisagem + configChanges aplicados.")
 PY

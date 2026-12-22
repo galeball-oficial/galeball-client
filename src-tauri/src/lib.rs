@@ -472,6 +472,10 @@ fn toggle_fullscreen(app: tauri::AppHandle) {
 const INJECTED_SCRIPT: &str = r#"
 (function () {
   if (!/(^|\.)haxball\.com$/.test(location.hostname)) return;
+  // Android reinjeta a cada carga: sem esta trava, observers/intervalos
+  // empilham e travam o WebView do celular.
+  if (window.__galeballInjected) return;
+  window.__galeballInjected = true;
 
   function expandShortcut(text) {
     var t = String(text).trim();
@@ -642,8 +646,14 @@ const INJECTED_SCRIPT: &str = r#"
           if (sideBanner || topBanner || cornerBox) collapse(n);
         });
       }
-      // 3) Avisa o jogo que o espaço mudou (ele redesenha no tamanho novo).
-      window.dispatchEvent(new Event("resize"));
+      // 3) Avisa o jogo que o espaço mudou — só quando algo colapsou nesta
+      //    varredura (resize a cada sweep travava o Android em loop).
+      if (document.querySelector("[data-galeball-ad]:not([data-galeball-resized])")) {
+        document.querySelectorAll("[data-galeball-ad]").forEach(function (n) {
+          n.setAttribute("data-galeball-resized", "1");
+        });
+        window.dispatchEvent(new Event("resize"));
+      }
     } catch (e) { /* nunca quebrar a página */ }
   }
   function sweep() { hideSiteChrome(); hideAds(); }
@@ -653,11 +663,11 @@ const INJECTED_SCRIPT: &str = r#"
   var timer = null;
   var observer = new MutationObserver(function () {
     clearTimeout(timer);
-    timer = setTimeout(sweep, 150); // debounce curto, sem loop apertado
+    timer = setTimeout(sweep, 350); // debounce curto, sem loop apertado
   });
   // Observer contínuo: anúncio de sala entra minutos depois do load.
   observer.observe(document.documentElement, { childList: true, subtree: true });
-  setInterval(sweep, 2000); // rede de segurança barata
+  setInterval(sweep, 4000); // rede de segurança barata
   window.addEventListener("galeball-adblock", hideAds);
 
   // Controles de toque SÓ no Android (tablet): joystick analógico virtual +
