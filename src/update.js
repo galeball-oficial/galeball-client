@@ -16,12 +16,12 @@
 
 // Manter em sincronia com package.json / tauri.conf.json / Cargo.toml.
 // (Em runtime, a UI tenta ler a versão real via Tauri antes de usar isto.)
-export const CURRENT_VERSION = "0.1.1";
+export const CURRENT_VERSION = "0.1.2";
 
 export const RELEASES_API =
-  "https://api.github.com/repos/galeball-client/galeball-client/releases/latest";
+  "https://api.github.com/repos/galeball-oficial/galeball-client/releases/latest";
 
-/** "v0.1.1" / "0.1.1" -> [0, 1, 1]; inválido -> null. */
+/** "v0.1.2" / "0.1.2" -> [0, 1, 1]; inválido -> null. */
 export function parseVersion(v) {
   if (typeof v !== "string") return null;
   const m = v.trim().match(/^v?(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/);

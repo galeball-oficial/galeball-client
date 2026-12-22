@@ -84,16 +84,15 @@ $("btn-full").addEventListener("click", async () => {
   if (invoke) { try { await invoke("toggle_fullscreen"); } catch { /* ignore */ } }
 });
 
-// F11 alterna tela cheia e Esc sai, também com o foco na barra superior.
+// F11 alterna tela cheia (Esc não sai), também com o foco na barra superior.
 // (Com o foco dentro do jogo, quem trata é o AcceleratorKeyPressed no Rust.)
 document.addEventListener("keydown", async (ev) => {
   if (!invoke) return;
   if (ev.key === "F11") {
     ev.preventDefault();
     try { await invoke("toggle_fullscreen"); } catch { /* ignore */ }
-  } else if (ev.key === "Escape") {
-    try { await invoke("exit_fullscreen"); } catch { /* ignore */ }
   }
+  // Esc não sai da tela cheia: só F11/botão alternam.
 });
 
 // ---------- Painel (só mede quando ligado; desligado = zero monitoramento) ----------

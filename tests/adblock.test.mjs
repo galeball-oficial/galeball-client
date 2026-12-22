@@ -71,11 +71,11 @@ test("fallback visual é contínuo e colapsa o espaço (sem desligar em 30s)", (
   assert.ok(libRs.includes("sideBanner"), "heurística do banner lateral");
 });
 
-test("F11 alterna e Esc sai da tela cheia", () => {
-  assert.ok(libRs.includes("VK_F11") && libRs.includes("VK_ESCAPE"));
+test("F11 alterna e Esc NÃO sai da tela cheia", () => {
+  assert.ok(libRs.includes("VK_F11") && !libRs.includes("VK_ESCAPE"));
   assert.ok(libRs.includes("add_AcceleratorKeyPressed"));
   const mainJs = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
-  assert.ok(mainJs.includes('"F11"') && mainJs.includes("exit_fullscreen"));
+  assert.ok(mainJs.includes('"F11"') && !mainJs.includes("exit_fullscreen"));
 });
 
 test("barra de navegação do site some e o jogo ocupa a tela toda", () => {

@@ -182,7 +182,6 @@ fn install_adblock_filter(_webview: &tauri::Webview, _domains: Vec<String>) {
 fn install_fullscreen_keys(webview: &tauri::Webview, window: tauri::Window) {
     use webview2_com::AcceleratorKeyPressedEventHandler;
     const VK_F11: u32 = 0x7A;
-    const VK_ESCAPE: u32 = 0x1B;
     let _ = webview.with_webview(move |wv| unsafe {
         let controller = wv.controller();
         let win = window.clone();
@@ -219,10 +218,7 @@ fn install_fullscreen_keys(webview: &tauri::Webview, window: tauri::Window) {
                     let _ = args.SetHandled(true);
                     toggle_fullscreen_window(&win);
                 }
-                VK_ESCAPE if win.is_fullscreen().unwrap_or(false) => {
-                    let _ = args.SetHandled(true);
-                    set_fullscreen(&win, false);
-                }
+                // Esc NÃO sai da tela cheia (pedido do Márcio): só F11/botão alternam.
                 _ => {}
             }
             Ok(())
@@ -332,7 +328,7 @@ fn process_metrics() -> Metrics {
 /// Só aceita releases do repositório oficial — a UI nunca abre URL arbitrária.
 #[tauri::command]
 fn open_external(url: String) -> Result<(), String> {
-    const PREFIX: &str = "https://github.com/galeball-client/galeball-client/releases/";
+    const PREFIX: &str = "https://github.com/galeball-oficial/galeball-client/releases/";
     if !url.starts_with(PREFIX) || url.contains(|c: char| c.is_whitespace() || c == '"' || c == '\'') {
         return Err("URL não permitida".into());
     }
@@ -370,7 +366,7 @@ const UPDATE_SCRIPT: &str = concat!(
   function parts(v) { var m = String(v).replace(/^v/i, "").match(/^(\d+)\.(\d+)\.(\d+)/); return m ? [+m[1], +m[2], +m[3]] : null; }
   function newer(a, b) { var pa = parts(a), pb = parts(b); if (!pa || !pb) return false;
     for (var i = 0; i < 3; i++) { if (pa[i] !== pb[i]) return pa[i] > pb[i]; } return false; }
-  fetch("https://api.github.com/repos/galeball-client/galeball-client/releases/latest",
+  fetch("https://api.github.com/repos/galeball-oficial/galeball-client/releases/latest",
         { headers: { Accept: "application/vnd.github+json" }, cache: "no-store" })
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (rel) {
@@ -416,6 +412,16 @@ fn reload_game(app: tauri::AppHandle) {
 #[cfg(desktop)]
 fn set_fullscreen(window: &tauri::Window, full: bool) {
     let _ = window.set_fullscreen(full);
+    // Fallback (ex.: Windows ARM emulado): se a tela cheia nativa não pegou,
+    // maximiza sem bordas para o jogo ocupar a tela toda do mesmo jeito.
+    if full && !window.is_fullscreen().unwrap_or(false) {
+        let _ = window.set_decorations(false);
+        let _ = window.maximize();
+    }
+    if !full {
+        let _ = window.set_decorations(true);
+        let _ = window.unmaximize();
+    }
     if let Some(game) = window.app_handle().get_webview("haxball") {
         layout_game(window, &game);
     }
@@ -499,7 +505,7 @@ const INJECTED_SCRIPT: &str = r#"
   // roda, então menus, Settings e chat ficam intactos.
   var IS_TOP = (window.top === window.self);
   var CHROME_CSS = [
-    "body>.header,body>header,body>nav{display:none!important;height:0!important;",
+    "body>.header,body>header,body>nav,.header,header.site-header{display:none!important;height:0!important;visibility:hidden!important;",
     "min-height:0!important;margin:0!important;padding:0!important;border:0!important}",
     // O frame do jogo passa a ocupar a altura toda que a barra liberou.
     ".gameframe{height:100%!important;max-height:100%!important;margin-top:0!important}",
@@ -815,7 +821,11 @@ pub fn run() {
                 let _ = webview.eval(UPDATE_SCRIPT);
             }
             #[cfg(desktop)]
-            let _ = (webview, payload);
+            if payload.url().host_str().map(|h| host_matches(h, "haxball.com")).unwrap_or(false) {
+                // Rede de segurança: além do initialization_script, reinjeta
+                // a cada carga para a barra do site e os anúncios sumirem.
+                let _ = webview.eval(INJECTED_SCRIPT);
+            }
         })
         .invoke_handler(tauri::generate_handler![
             get_settings,
