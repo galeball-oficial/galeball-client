@@ -14,6 +14,11 @@ código, do netcode ou das regras do jogo é alterado.
 - **Atalhos de chat**: `/e` → `/extrapolation`, `/a` → `/avatar`,
   `/p N` (1–1000) → `/extrapolation N`. Expande no Tab ou no primeiro Enter
   (que só expande, não envia). Fora do intervalo, não expande.
+- **Tecla do chat**: além do Tab/Enter do jogo, um toque na tecla `~ ^`
+  (til/circunflexo) ou no Shift direito abre e fecha o chat rapidão na
+  sala (sequência rápida, como dois cliques ao mesmo tempo). Dá para trocar
+  no seletor **Chat** da barra superior (só `~ ^`, só Shift direito, só
+  Tab/Enter ou outra tecla à escolha); no Android, no painel ⚙.
 - **GAME BOOST** (liga/desliga): eleva a prioridade do próprio processo e
   desliga animações da interface. Nunca encerra processos do Windows, não
   mexe em segurança nem limita a internet.

@@ -33,6 +33,17 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5m0 14h16M8 15v-4m4 4V8m4 7v-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         <span>Painel</span><span class="state">OFF</span>
       </button>
+      <label class="chatkey" title="Tecla que abre e fecha o chat rapidão na sala (além do Tab/Enter)">
+        <span>Chat</span>
+        <select id="sel-chatkey">
+          <option value="ambas">~ ^ + Shift dir.</option>
+          <option value="til">~ ^</option>
+          <option value="shift">Shift direito</option>
+          <option value="padrao">Tab/Enter</option>
+          <option value="personalizada">Outra tecla…</option>
+        </select>
+      </label>
+      <button id="btn-chatkey-capture" hidden title="Trocar a tecla que abre e fecha o chat rapidão">Tecla: —</button>
       <button id="btn-reload" title="Recarregar o HaxBall">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       </button>

@@ -39,11 +39,52 @@ struct Settings {
     boost: bool,
     low: bool,
     panel: bool,
+    /// Tecla que abre e fecha o chat rapidão: "ambas" (~ ^ + Shift direito), "til",
+    /// "shift", "padrao" (só Tab/Enter) ou "custom:<code>".
+    chat_key: String,
 }
 impl Default for Settings {
     fn default() -> Self {
-        Self { adblock: true, boost: false, low: false, panel: false }
+        Self {
+            adblock: true,
+            boost: false,
+            low: false,
+            panel: false,
+            chat_key: "ambas".into(),
+        }
     }
+}
+
+/// Só valores conhecidos entram no eval da página do jogo.
+fn valid_chat_key(key: &str) -> bool {
+    matches!(key, "ambas" | "til" | "shift" | "padrao")
+        || key
+            .strip_prefix("custom:")
+            .map(|code| {
+                !code.is_empty()
+                    && code.chars().next().map(|c| c.is_ascii_alphabetic()).unwrap_or(false)
+                    && code.chars().all(|c| c.is_ascii_alphanumeric())
+            })
+            .unwrap_or(false)
+}
+
+/// Empurra a tecla do chat para o script injetado na página do jogo e
+/// guarda no localStorage da origem do HaxBall (vale nas próximas cargas).
+fn push_chat_key(app: &tauri::AppHandle, key: &str) {
+    let key = if valid_chat_key(key) { key } else { "ambas" };
+    let target = app.get_webview("haxball").or_else(|| app.get_webview("main"));
+    if let Some(wv) = target {
+        let quoted = serde_json::to_string(key).unwrap_or_else(|_| "\"ambas\"".into());
+        let _ = wv.eval(format!(
+            "window.__galeballChatKey={quoted};\
+             try{{localStorage.setItem('galeball-chat-key',{quoted});}}catch(e){{}}"
+        ));
+    }
+}
+
+#[tauri::command]
+fn set_chat_key(app: tauri::AppHandle, key: String) {
+    push_chat_key(&app, &key);
 }
 
 fn settings_path(app: &tauri::AppHandle) -> Option<PathBuf> {
@@ -66,6 +107,7 @@ fn get_settings(app: tauri::AppHandle) -> Settings {
 #[tauri::command]
 fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), String> {
     ADBLOCK_ON.store(settings.adblock, Ordering::Relaxed);
+    push_chat_key(&app, &settings.chat_key);
     let p = settings_path(&app).ok_or("sem diretório de configuração")?;
     if let Some(dir) = p.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -465,6 +507,7 @@ fn toggle_fullscreen(app: tauri::AppHandle) {
 
 /// Script injetado na página do HaxBall (só roda em haxball.com):
 /// 1) atalhos de chat /e, /a, /p N — expandem no Tab ou no 1º Enter (sem enviar);
+///    tecla configurável que abre e fecha o chat rapidão (~ ^ e/ou Shift direito);
 /// 2) fallback visual do bloqueio: CSS amplo + observer contínuo + remoção
 ///    de iframes externos + colapso do espaço (o anúncio nunca aparece);
 /// 3) remoção da barra de navegação do site (HaxBall | News | Play |
@@ -502,6 +545,129 @@ const INJECTED_SCRIPT: &str = r#"
     // Enter aqui só expande; enviar continua sendo decisão do jogador.
   }, true);
 
+  // ---- Tecla do chat: ~ ^ e/ou Shift direito (configurável) ----
+  // Pedido do Márcio: além do Tab/Enter do próprio jogo, um toque nessa
+  // tecla abre e fecha o chat rapidão (sequência rápida, como dois cliques
+  // ao mesmo tempo — não é toggle em dois toques). Configuração salva em
+  // localStorage ("galeball-chat-key") e empurrada pela barra superior:
+  // "ambas" (padrão), "til", "shift", "padrao" (nenhuma nova) ou
+  // "custom:<code>" com a tecla escolhida pelo jogador.
+  // A tecla ~ ^ do ABNT2 é dead key: keydown com key "Dead", code "Quote".
+  // Em layout americano o til é Shift+` e chega com key "~".
+  function normalizeChatKeyConfig(v) {
+    if (v === "ambas" || v === "til" || v === "shift" || v === "padrao") return v;
+    if (typeof v === "string" && /^custom:[A-Za-z][A-Za-z0-9]*$/.test(v)) return v;
+    return "ambas";
+  }
+  function chatKeyConfig() {
+    try {
+      return normalizeChatKeyConfig(
+        window.__galeballChatKey || localStorage.getItem("galeball-chat-key"));
+    } catch (e) { return "ambas"; }
+  }
+  function isTildeKey(ev) {
+    if (ev.key === "~" || ev.key === "^") return true;
+    return ev.key === "Dead" && ev.code === "Quote";
+  }
+  function isShiftRightKey(ev) {
+    return ev.code === "ShiftRight" || (ev.key === "Shift" && ev.location === 2);
+  }
+  function isChatOpenKey(ev, cfg) {
+    if (ev.repeat || ev.ctrlKey || ev.altKey || ev.metaKey) return false;
+    if (cfg === "padrao") return false;
+    if (cfg === "til") return isTildeKey(ev);
+    if (cfg === "shift") return isShiftRightKey(ev);
+    if (cfg === "ambas") return isTildeKey(ev) || isShiftRightKey(ev);
+    return ev.code === cfg.slice("custom:".length);
+  }
+  function isTypingTarget(el) {
+    return !!(el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" ||
+      el.tagName === "SELECT" || el.isContentEditable));
+  }
+  // Um toque = abre e fecha rapidão. Sem timer: o fechamento vai numa
+  // microtask (0 ms de espera), ainda no mesmo frame e antes da pintura,
+  // mas depois que a abertura síncrona já registrou o foco no chat.
+  var CHAT_FLASH_CLOSE_MS = 0;
+  function scheduleChatFlashClose(fn) {
+    if (typeof queueMicrotask === "function") queueMicrotask(fn);
+    else if (typeof Promise === "function") Promise.resolve().then(fn);
+    else setTimeout(fn, CHAT_FLASH_CLOSE_MS);
+  }
+  var chatFlashing = false;
+  function openChat() {
+    // O chat mora no frame do jogo; no documento de cima, mirar nele.
+    var doc = gameDocument() || document;
+    var win = doc.defaultView || window;
+    // Enter sintético: mesmo caminho do Enter físico que abre o chat.
+    ["keydown", "keyup"].forEach(function (type) {
+      var ev = new win.KeyboardEvent(type,
+        { key: "Enter", code: "Enter", bubbles: true, cancelable: true });
+      try {
+        Object.defineProperty(ev, "keyCode", { value: 13 });
+        Object.defineProperty(ev, "which", { value: 13 });
+      } catch (e) {}
+      ev.__galeballSynthetic = true; // não reentrar no listener abaixo
+      (doc.activeElement || doc.body || doc).dispatchEvent(ev);
+    });
+    // Se o jogo não focou o chat, foca já (sem espera) o único campo de
+    // texto visível do frame: na sala é o chat; no lobby há nick + busca,
+    // então não mexe. Síncrono para o fechamento logo depois não ser
+    // desfeito por um foco atrasado.
+    try {
+      if (!isTypingTarget(doc.activeElement)) {
+        var inputs = Array.prototype.filter.call(
+          doc.querySelectorAll("input[type='text'],input:not([type])"),
+          function (i) {
+            var r = i.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && !i.disabled && !i.readOnly;
+          });
+        if (inputs.length === 1) inputs[0].focus();
+      }
+    } catch (e) { /* nunca quebrar a página */ }
+    return isTypingTarget(doc.activeElement) ? doc.activeElement : null;
+  }
+  function closeChat(opened) {
+    // Fecha desfocando o chat: o teclado volta pro jogo na hora. Sem Enter
+    // (não envia nada) e sem Esc (não abre menu do jogo).
+    try {
+      var doc = gameDocument() || document;
+      var el = (opened && isTypingTarget(opened)) ? opened
+        : (isTypingTarget(doc.activeElement) ? doc.activeElement
+          : (isTypingTarget(document.activeElement) ? document.activeElement : null));
+      if (el && el.blur) el.blur();
+      var canvas = doc.querySelector ? doc.querySelector("canvas") : null;
+      if (canvas && canvas.focus) canvas.focus();
+      else if (doc.body && doc.body.focus) doc.body.focus();
+    } catch (e) { /* nunca quebrar a página */ }
+  }
+  function flashChat() {
+    // Sequência de um toque só: abre agora, fecha rapidão.
+    if (chatFlashing) return;
+    chatFlashing = true;
+    var opened = openChat();
+    scheduleChatFlashClose(function () {
+      closeChat(opened);
+      chatFlashing = false;
+    });
+  }
+  document.addEventListener("keydown", function (ev) {
+    if (ev.__galeballSynthetic) return;
+    if (!isChatOpenKey(ev, chatKeyConfig())) return;
+    if (chatFlashing) {
+      // Toque extra durante a sequência: ignora sem digitar no chat aberto.
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
+    // Digitando no chat/campo: a tecla é texto, não comando (Enter envia).
+    if (isTypingTarget(document.activeElement)) return;
+    var gd = gameDocument();
+    if (gd && isTypingTarget(gd.activeElement)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    flashChat();
+  }, true);
+
   // ---- Barra de navegação do site: fora, sempre ----
   // "HaxBall | News | Play | About | Community" (.header do site) rouba
   // altura do jogo. Some independente do toggle de anúncios, colapsando o
@@ -509,7 +675,7 @@ const INJECTED_SCRIPT: &str = r#"
   // roda, então menus, Settings e chat ficam intactos.
   var IS_TOP = (window.top === window.self);
   var CHROME_CSS = [
-    "body>.header,body>header,body>nav,.header,header.site-header{display:none!important;height:0!important;visibility:hidden!important;",
+    "body>.header,body>header,body>nav,.header,header.site-header,.rightbar{display:none!important;height:0!important;width:0!important;visibility:hidden!important;",
     "min-height:0!important;margin:0!important;padding:0!important;border:0!important}",
     // O frame do jogo passa a ocupar a altura toda que a barra liberou.
     ".gameframe{height:100%!important;max-height:100%!important;margin-top:0!important}",
@@ -666,7 +832,17 @@ const INJECTED_SCRIPT: &str = r#"
     timer = setTimeout(sweep, 350); // debounce curto, sem loop apertado
   });
   // Observer contínuo: anúncio de sala entra minutos depois do load.
-  observer.observe(document.documentElement, { childList: true, subtree: true });
+  // No initialization_script do WebView2 o documento pode ainda não ter
+  // documentElement: observar sem ele lançava exceção e matava o resto do
+  // script (controles de toque nunca registravam). Adia até existir.
+  function startObserver() {
+    if (document.documentElement) {
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+    } else {
+      document.addEventListener("DOMContentLoaded", startObserver);
+    }
+  }
+  startObserver();
   setInterval(sweep, 4000); // rede de segurança barata
   window.addEventListener("galeball-adblock", hideAds);
 
@@ -674,13 +850,30 @@ const INJECTED_SCRIPT: &str = r#"
   // botão de CHUTAR, disparando os mesmos eventos de tecla que o jogo escuta.
   // No Windows nada aparece (teclado físico manda). Dá para escondê-los no "×".
   // Não é automação: é o dedo do jogador.
+  // O jogo roda dentro do iframe .gameframe (mesma origem). No Android o
+  // script é injetado no documento principal: disparar a tecla só aqui em
+  // cima nunca chega ao jogo — joystick/CHUTAR pareciam mortos. A tecla vai
+  // para o documento do frame (e também para o principal, por segurança).
+  function gameDocument() {
+    try {
+      var f = document.querySelector("iframe.gameframe");
+      return f && f.contentDocument ? f.contentDocument : null;
+    } catch (e) { return null; }
+  }
   function sendKey(key, code, type) {
+    var gd = gameDocument();
+    if (gd) {
+      var gev = new gd.defaultView.KeyboardEvent(type,
+        { key: key, code: code, bubbles: true, cancelable: true });
+      (gd.activeElement || gd.body || gd).dispatchEvent(gev);
+    }
     var ev = new KeyboardEvent(type, { key: key, code: code, bubbles: true, cancelable: true });
     (document.activeElement || document.body).dispatchEvent(ev);
     document.dispatchEvent(ev);
   }
   function typingInChat() {
-    var el = document.activeElement;
+    var gd = gameDocument();
+    var el = (gd && gd.activeElement) || document.activeElement;
     return !!(el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA"));
   }
   function addTouchControls() {
@@ -861,7 +1054,12 @@ const INJECTED_SCRIPT: &str = r#"
     panel.innerHTML = "<b>Controles</b><br><br>" +
       "Modo: <button data-m='joystick'>Joystick</button> <button data-m='setas'>Setas</button> <button data-m='botoes'>Botões</button><br><br>" +
       "Transparência<br><input id='gb-op' type='range' min='20' max='100' style='width:100%'><br>" +
-      "Tamanho<br><input id='gb-sz' type='range' min='60' max='150' style='width:100%'>";
+      "Tamanho<br><input id='gb-sz' type='range' min='60' max='150' style='width:100%'><br><br>" +
+      "Tecla do chat (abre e fecha)<br><select id='gb-chatkey' style='width:100%'>" +
+      "<option value='ambas'>~ ^ + Shift direito</option>" +
+      "<option value='til'>~ ^</option>" +
+      "<option value='shift'>Shift direito</option>" +
+      "<option value='padrao'>Tab/Enter</option></select>";
     gear.addEventListener("click", function () {
       panel.style.display = panel.style.display === "none" ? "block" : "none";
     });
@@ -872,6 +1070,13 @@ const INJECTED_SCRIPT: &str = r#"
     op.value = Math.round(cfg.opacity * 100); sz.value = Math.round(cfg.size * 100);
     op.addEventListener("input", function () { cfg.opacity = op.value / 100; applyCfg(); });
     sz.addEventListener("input", function () { cfg.size = sz.value / 100; applyCfg(); });
+    var ck = panel.querySelector('#gb-chatkey');
+    ck.value = chatKeyConfig();
+    if (ck.selectedIndex < 0) ck.value = "ambas"; // custom: só pela barra do PC
+    ck.addEventListener("change", function () {
+      window.__galeballChatKey = ck.value;
+      try { localStorage.setItem("galeball-chat-key", ck.value); } catch (e) {}
+    });
     wrap.appendChild(gear); wrap.appendChild(panel);
     applyCfg();
 
@@ -928,6 +1133,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_settings,
             save_settings,
+            set_chat_key,
             set_adblock,
             set_boost,
             process_metrics,

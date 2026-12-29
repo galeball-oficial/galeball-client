@@ -1,10 +1,11 @@
 // UI da Galeball: barra superior, toggles persistidos (via Rust), painel opcional.
 // Sem Tauri (abrir no navegador), cai para localStorage — só para desenvolvimento.
 import { CURRENT_VERSION, checkForUpdate, detectPlatform } from "./update.js";
+import { normalizeChatKeyConfig, describeChatKey } from "./chatkey.js";
 
 const invoke = window.__TAURI__?.core?.invoke;
 
-const state = { adblock: true, boost: false, low: false, panel: false };
+const state = { adblock: true, boost: false, low: false, panel: false, chat_key: "ambas" };
 const $ = (id) => document.getElementById(id);
 
 async function loadSettings() {
@@ -13,6 +14,7 @@ async function loadSettings() {
     else Object.assign(state, JSON.parse(localStorage.getItem("galeball") || "{}"));
   } catch { /* mantém padrões */ }
   state.panel = false; // painel sempre começa desligado
+  state.chat_key = normalizeChatKeyConfig(state.chat_key);
   render();
 }
 async function saveSettings() {
@@ -46,6 +48,11 @@ function render() {
   document.body.classList.toggle("low", state.low);
   document.body.classList.toggle("boost-on", state.boost);
   $("panel").hidden = !state.panel;
+  const custom = state.chat_key.startsWith("custom:");
+  $("sel-chatkey").value = custom ? "personalizada" : state.chat_key;
+  const captureBtn = $("btn-chatkey-capture");
+  captureBtn.hidden = !custom;
+  if (custom) captureBtn.textContent = "Tecla: " + describeChatKey(state.chat_key);
 }
 
 async function applyNative() {
@@ -53,6 +60,7 @@ async function applyNative() {
   try {
     await invoke("set_adblock", { enabled: state.adblock });
     await invoke("set_boost", { enabled: state.boost });
+    await invoke("set_chat_key", { key: state.chat_key });
   } catch (e) {
     toast("Não consegui aplicar no sistema: " + e);
   }
@@ -76,6 +84,39 @@ bindToggle("btn-boost", "boost", async () => {
 });
 bindToggle("btn-low", "low");
 bindToggle("btn-panel", "panel", async () => (state.panel ? startPanel() : stopPanel()));
+
+// ---------- Tecla do chat: um toque abre e fecha rapidão ----------
+async function applyChatKey() {
+  render();
+  await saveSettings();
+  if (invoke) {
+    try { await invoke("set_chat_key", { key: state.chat_key }); } catch { /* vale na próxima carga */ }
+  }
+  toast("Chat abre e fecha rapidão com: " + describeChatKey(state.chat_key));
+}
+function captureChatKey() {
+  toast("Aperte a tecla que vai abrir e fechar o chat rapidão (Esc cancela)");
+  const onKey = async (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (ev.key === "Escape") {
+      document.removeEventListener("keydown", onKey, true);
+      render(); // volta o seletor para a configuração atual
+      return;
+    }
+    if (ev.code === "F11") { toast("F11 é a tela cheia, aperta outra tecla"); return; }
+    document.removeEventListener("keydown", onKey, true);
+    state.chat_key = "custom:" + ev.code;
+    await applyChatKey();
+  };
+  document.addEventListener("keydown", onKey, true);
+}
+$("sel-chatkey").addEventListener("change", async (ev) => {
+  if (ev.target.value === "personalizada") { captureChatKey(); return; }
+  state.chat_key = ev.target.value;
+  await applyChatKey();
+});
+$("btn-chatkey-capture").addEventListener("click", captureChatKey);
 
 $("btn-reload").addEventListener("click", async () => {
   if (invoke) { try { await invoke("reload_game"); } catch { /* ignore */ } }

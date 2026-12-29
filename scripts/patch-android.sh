@@ -68,4 +68,66 @@ PY
 # 3) Ícone do app: usa o icon.png do projeto se o gerado for o padrão.
 #    (O tauri android init já copia os ícones do bundle quando existem;
 #    nada a fazer aqui além de registrar.)
+
+# 4) Assinatura de release ESTÁVEL. APK debug do CI é assinado com chave
+#    debug gerada na hora em cada runner: cada versão sai com certificado
+#    diferente e o Android recusa atualizar por cima (foi o travamento de
+#    instalação/atualização relatado em 22/12). Com keystore.properties
+#    presente (workflow grava a partir dos secrets), injeta signingConfig
+#    de release no build.gradle.kts gerado. Sem o arquivo, não inventa:
+#    o workflow é quem deve falhar antes de publicar debug de novo.
+KEYSTORE_PROPS="src-tauri/gen/android/keystore.properties"
+GRADLE_KTS="src-tauri/gen/android/app/build.gradle.kts"
+if [ -f "$KEYSTORE_PROPS" ] && [ -f "$GRADLE_KTS" ]; then
+  python3 - "$GRADLE_KTS" <<'PY'
+import re, sys
+path = sys.argv[1]
+gradle = open(path, encoding="utf-8").read()
+if "galeball-release" in gradle:
+    print("build.gradle.kts: assinatura de release já presente.")
+    sys.exit(0)
+signing = '''
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties()
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+}
+'''
+gradle = signing + gradle
+if "import java.util.Properties" not in gradle:
+    gradle = "import java.util.Properties\nimport java.io.FileInputStream\n" + gradle
+# signingConfigs dentro do bloco android { ... }
+config = '''
+    signingConfigs {
+        create("galeball-release") {
+            keyAlias = keystoreProperties["keyAlias"] as String
+            keyPassword = keystoreProperties["keyPassword"] as String
+            storeFile = rootProject.file(keystoreProperties["storeFile"] as String)
+            storePassword = keystoreProperties["storePassword"] as String
+        }
+    }
+'''
+gradle, n = re.subn(r"(android\s*\{)", r"\1" + config, gradle, count=1)
+if n == 0:
+    print("ERRO: bloco android { não encontrado no build.gradle.kts", file=sys.stderr)
+    sys.exit(1)
+# buildTypes.release usa a assinatura (cria o bloco se o template não tiver)
+if re.search(r"getByName\(\"release\"\)|release\s*\{", gradle):
+    gradle = re.sub(r"(getByName\(\"release\"\)\s*\{|release\s*\{)",
+                    r'\1\n            signingConfig = signingConfigs.getByName("galeball-release")',
+                    gradle, count=1)
+else:
+    gradle = re.sub(r"(android\s*\{)",
+                    r'\1\n    buildTypes {\n        getByName("release") {\n'
+                    r'            signingConfig = signingConfigs.getByName("galeball-release")\n'
+                    r'        }\n    }',
+                    gradle, count=1)
+open(path, "w", encoding="utf-8").write(gradle)
+print("build.gradle.kts: assinatura de release estável injetada.")
+PY
+else
+  echo "AVISO: sem keystore.properties; APK sairia debug com assinatura" >&2
+  echo "       trocando a cada build (Android não atualiza por cima)." >&2
+fi
+
 echo "patch-android: OK"

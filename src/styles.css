@@ -40,6 +40,17 @@ button[aria-pressed="true"] .state { color: var(--neon); }
 button.boost[aria-pressed="true"] { border-color: var(--orange); color: var(--orange); }
 button.boost[aria-pressed="true"] .state { color: var(--orange); }
 button.boost[aria-pressed="true"] svg { animation: pulse 1.6s ease-in-out infinite; }
+.chatkey {
+  display: inline-flex; align-items: center; gap: 6px;
+  font: 600 12px "Segoe UI", system-ui, sans-serif; color: var(--muted);
+}
+.chatkey select {
+  background: #182238; color: var(--text);
+  border: 1px solid #243354; border-radius: 10px;
+  padding: 6px 8px; font: 600 12px "Segoe UI", system-ui, sans-serif;
+  cursor: pointer;
+}
+.chatkey select:hover { background: #1e2c4a; }
 button.update { border-color: var(--orange); color: var(--orange); }
 button.update .state { color: var(--orange); }
 button.update[hidden] { display: none; }
