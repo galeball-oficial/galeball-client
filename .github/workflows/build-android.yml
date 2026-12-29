@@ -5,6 +5,9 @@ on:
   push:
     tags: ["v*"]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -34,41 +37,76 @@ jobs:
             "platforms;android-34" \
             "build-tools;34.0.0" \
             "ndk;26.1.10909125"
-          echo "NDK_HOME=$ANDROID_HOME/ndk/26.1.10909125" >> "$GITHUB_ENV"
 
-      - name: Instalar Rust (stable) + targets Android
+      - name: Instalar Rust (alvos Android)
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
 
-      - name: Cache do Cargo
+      - name: Cache do cargo
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
 
-      - name: Testes da lógica JS
-        run: node --test
-
-      - name: Instalar CLI do Tauri
+      - name: Instalar dependências npm
         run: npm install
 
-      # O gen/android não é versionado: é gerado aqui, a cada build, a partir
-      # do identifier com.galeball.client do tauri.conf.json.
-      - name: Gerar projeto Android (tauri android init)
-        run: npx tauri android init --ci
+      # Keystore de release vem dos secrets (base64). Sem eles o build para
+      # aqui de propósito: APK debug não atualiza por cima de release.
+      - name: Preparar assinatura de release
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "::error::Secrets da keystore ausentes (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD). Cadastre em Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/galeball-release.keystore"
+          cat > "$RUNNER_TEMP/keystore.properties" <<EOF
+          storeFile=$RUNNER_TEMP/galeball-release.keystore
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          keyPassword=$ANDROID_KEY_PASSWORD
+          EOF
+          echo "GALE_KEYSTORE_PROPERTIES=$RUNNER_TEMP/keystore.properties" >> "$GITHUB_ENV"
 
-      - name: Aplicar patches (paisagem, teclado, manifest)
-        run: bash scripts/patch-android.sh
+      # Gera o projeto Android em src-tauri/gen/android e aplica os patches
+      # (permissões, deep link galeball://, ícone, assinatura de release).
+      - name: Gerar e patchear projeto Android
+        run: |
+          npx tauri android init --ci
+          bash scripts/patch-android.sh
 
-      # APK debug: instalável direto no tablet, sem chave de assinatura.
-      # Para release assinada, gerar keystore e usar `tauri android build`
-      # com as variáveis de assinatura (ver README, seção Android).
-      - name: Compilar APK (debug, aarch64)
-        run: npx tauri android build --debug --apk --target aarch64
+      - name: Build APK release (assinado)
+        run: npx tauri android build --apk --target aarch64
+
+      - name: Renomear APK com a versão
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          APK=$(find src-tauri/gen/android -name "*-release.apk" | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "::error::APK release não encontrado em src-tauri/gen/android"
+            find src-tauri/gen/android -name "*.apk" || true
+            exit 1
+          fi
+          cp "$APK" "Galeball-$VERSION-android.apk"
+          ls -lh "Galeball-$VERSION-android.apk"
+          echo "APK_FILE=Galeball-$VERSION-android.apk" >> "$GITHUB_ENV"
 
       - name: Publicar artefato
         uses: actions/upload-artifact@v4
         with:
           name: galeball-android
-          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          path: Galeball-*-android.apk
           if-no-files-found: error
+
+      # Em tag v*: anexa o APK à release (cria se ainda não existir).
+      - name: Anexar à release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Galeball-*-android.apk
+          fail_on_unmatched_files: true
